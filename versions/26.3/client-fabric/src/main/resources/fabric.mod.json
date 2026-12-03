@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "navigation-client",
+  "version": "0.1.0",
+  "name": "Navigation Client",
+  "environment": "client",
+  "mixins": ["navigation-client.mixins.json"],
+  "entrypoints": { "client": ["dev.navigation.client.NavigationClient"] },
+  "depends": { "minecraft": "26.3", "java": ">=25", "fabricloader": ">=0.20.1", "fabric-api": "*" }
+}
+

@@ -1,7 +1,7 @@
 name: Navigation
 version: '0.1.0'
 main: dev.navigation.server.paper.NavigationPaperPlugin
-api-version: '1.21.11'
+api-version: '1.20'
 load: POSTWORLD
 description: 목적지와 지도 리소스를 공유하는 길안내 서버 플러그인
 commands:

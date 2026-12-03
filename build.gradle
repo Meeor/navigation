@@ -1,11 +1,27 @@
 plugins {
-    id 'fabric-loom' version '1.17.19' apply false
+    id 'net.fabricmc.fabric-loom-remap' version '1.17.19' apply false
+    id 'net.fabricmc.fabric-loom' version '1.17.19' apply false
+    id 'com.gradleup.shadow' version '9.6.1' apply false
 }
+
+def minecraftTarget = providers.gradleProperty('minecraftVersion').getOrElse('1.21.11')
+def targets = [
+        '1.20.1' : [javaVersion: 17, yarn: '1.20.1+build.10', loader: '0.19.4', fabricApi: '0.92.12+1.20.1'],
+        '1.21.11': [javaVersion: 21, yarn: '1.21.11+build.1', loader: '0.19.4', fabricApi: '0.141.6+1.21.11'],
+        '26.3'   : [javaVersion: 25, yarn: null, loader: '0.20.1', fabricApi: '0.167.0+26.3'],
+]
+def target = targets[minecraftTarget]
+if (target == null) {
+    throw new GradleException("Unknown Minecraft target ${minecraftTarget}; choose ${targets.keySet().join(', ')}")
+}
+def fabricProjects = ['client-fabric', 'server-fabric']
+def remap = target.yarn != null
 
 subprojects {
     apply plugin: 'java-library'
     group = 'dev.navigation'
     version = '0.1.0'
+    layout.buildDirectory.set(layout.projectDirectory.dir("build/${minecraftTarget}"))
 
     repositories {
         mavenCentral()
@@ -13,13 +29,13 @@ subprojects {
         maven { url = 'https://repo.papermc.io/repository/maven-public/' }
     }
 
+    def runtimeJava = fabricProjects.contains(name) ? target.javaVersion : 17
     java {
-        toolchain.languageVersion = JavaLanguageVersion.of(21)
+        toolchain.languageVersion = JavaLanguageVersion.of(runtimeJava)
     }
-
     tasks.withType(JavaCompile).configureEach {
         options.encoding = 'UTF-8'
-        options.release = 21
+        options.release = runtimeJava
     }
     dependencies {
         testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
@@ -31,52 +47,96 @@ subprojects {
 project(':common') {
     dependencies { api 'com.google.code.gson:gson:2.13.2' }
 }
-
 project(':server-common') {
     dependencies { api project(':common') }
 }
 
-['client-fabric', 'server-fabric'].each { name ->
-    project(":$name") {
-        apply plugin: 'fabric-loom'
-        sourceSets.main.java.srcDir(rootProject.file('fabric-shared/src/main/java'))
-        dependencies {
-            minecraft 'com.mojang:minecraft:1.21.11'
-            mappings 'net.fabricmc:yarn:1.21.11+build.1:v2'
-            modImplementation 'net.fabricmc:fabric-loader:0.19.4'
-            modImplementation 'net.fabricmc.fabric-api:fabric-api:0.141.6+1.21.11'
-            implementation project(':common')
-            include project(':common')
-            if (name == 'client-fabric') {
-                implementation project(':pathfinding')
-                include project(':pathfinding')
-            } else {
-                implementation project(':server-common')
-                include project(':server-common')
-            }
+def distributionNames = [
+        'client-fabric': 'Navigation-Client',
+        'server-fabric': 'Navigation-Server-Fabric',
+        'server-paper' : 'Navigation-Server-Paper',
+]
+
+distributionNames.each { name, distributionName ->
+    project(":${name}") {
+        apply plugin: 'com.gradleup.shadow'
+        configurations {
+            navigationLibraries
+            implementation.extendsFrom navigationLibraries
         }
-        tasks.named('remapJar') {
-            archiveBaseName = (name == 'client-fabric' ? 'Navigation-Client' : 'Navigation-Server-Fabric')
+
+        def archiveSuffix = minecraftTarget == '1.21.11' || name == 'server-paper' ? '' : "-mc${minecraftTarget}"
+        tasks.named('shadowJar') {
+            archiveBaseName = distributionName
+            archiveClassifier = fabricProjects.contains(name) && remap ? 'shadow-dev' : ''
+            archiveVersion = "${project.version}${archiveSuffix}"
+            configurations = [project.configurations.navigationLibraries]
+            relocate 'com.google.gson', 'dev.navigation.internal.gson'
+        }
+        tasks.named('jar') {
+            archiveClassifier = 'dev'
+        }
+    }
+}
+
+fabricProjects.each { name ->
+    project(":${name}") {
+        apply plugin: remap ? 'net.fabricmc.fabric-loom-remap' : 'net.fabricmc.fabric-loom'
+
+        def sharedSource = rootProject.file('fabric-shared/src/main/java')
+        if (minecraftTarget == '1.21.11') {
+            sourceSets.main.java.srcDir(sharedSource)
+        } else {
+            def variant = rootProject.layout.projectDirectory.dir("versions/${minecraftTarget}/${name}/src/main")
+            def sharedVariant = rootProject.layout.projectDirectory.dir("versions/${minecraftTarget}/fabric-shared/src/main/java")
+            def sources = tasks.register('prepareVersionSources', Sync) {
+                into(layout.buildDirectory.dir('generated/version/java'))
+                from(variant.dir('java'), sharedVariant)
+                from(layout.projectDirectory.dir('src/main/java'), sharedSource)
+                duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+            }
+            sourceSets.main.java.setSrcDirs([])
+            sourceSets.main.java.srcDir(sources)
+            sourceSets.main.resources.setSrcDirs([variant.dir('resources'), layout.projectDirectory.dir('src/main/resources')])
+            tasks.named('processResources') { duplicatesStrategy = DuplicatesStrategy.EXCLUDE }
+        }
+
+        dependencies {
+            minecraft "com.mojang:minecraft:${minecraftTarget}"
+            if (remap) {
+                mappings "net.fabricmc:yarn:${target.yarn}:v2"
+            }
+            String fabricDependency = remap ? 'modImplementation' : 'implementation'
+            add(fabricDependency, "net.fabricmc:fabric-loader:${target.loader}")
+            add(fabricDependency, "net.fabricmc.fabric-api:fabric-api:${target.fabricApi}")
+            navigationLibraries project(':common')
+            navigationLibraries project(name == 'client-fabric' ? ':pathfinding' : ':server-common')
+        }
+
+        if (remap) {
+            def shaded = tasks.named('shadowJar')
+            tasks.named('remapJar') {
+                inputFile.set(shaded.flatMap { it.archiveFile })
+                archiveBaseName = distributionNames[name]
+                archiveVersion = minecraftTarget == '1.21.11' ? project.version : "${project.version}-mc${minecraftTarget}"
+            }
+        } else {
+            tasks.named('assemble') { dependsOn tasks.named('shadowJar') }
         }
     }
 }
 
 project(':server-paper') {
     dependencies {
-        implementation project(':server-common')
-        compileOnly 'io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT'
-    }
-    tasks.named('jar') {
-        archiveBaseName = 'Navigation-Server-Paper'
-        from project(':common').sourceSets.main.output
-        from project(':server-common').sourceSets.main.output
+        navigationLibraries project(':server-common')
+        compileOnly 'io.papermc.paper:paper-api:1.20.1-R0.1-SNAPSHOT'
     }
 }
 
-tasks.register('assembleDist', Sync) {
-    def artifacts = [project(':client-fabric').tasks.named('remapJar'),
-                     project(':server-fabric').tasks.named('remapJar'),
-                     project(':server-paper').tasks.named('jar')]
-    from artifacts
-    into layout.buildDirectory.dir('dist')
+tasks.register('assembleDist', Copy) {
+    def fabricTask = remap ? 'remapJar' : 'shadowJar'
+    from project(':client-fabric').tasks.named(fabricTask)
+    from project(':server-fabric').tasks.named(fabricTask)
+    from project(':server-paper').tasks.named('shadowJar')
+    into layout.buildDirectory.dir(minecraftTarget == '1.21.11' ? 'dist' : "dist/${minecraftTarget}")
 }

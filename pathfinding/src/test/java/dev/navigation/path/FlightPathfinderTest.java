@@ -27,8 +27,8 @@ class FlightPathfinderTest {
         var result = engine.search(open, start, new Goal(0, 16, 0, 1), 8,
                 () -> false, () -> false, () -> false, null, null);
         assertEquals(Status.COMPLETE, result.status());
-        assertEquals(start, result.path().getFirst());
-        assertEquals(end, result.path().getLast());
+        assertEquals(start, result.path().get(0));
+        assertEquals(end, Pathfinder.lastPoint(result.path()));
         assertSegmentsClear(open, result.path());
         assertTrue(engine.canArriveWithin(open, new Vec(.5, 15, .5), end, 1.5));
     }
@@ -54,7 +54,7 @@ class FlightPathfinderTest {
         var result = engine.search(tunnel, new Vec(.5, 1, .5), new Goal(7, 1, 0, 1), 1_000,
                 () -> false, () -> false, () -> false, null, null);
         assertEquals(Status.PARTIAL, result.status());
-        assertTrue(result.path().getLast().x() < 5);
+        assertTrue(Pathfinder.lastPoint(result.path()).x() < 5);
         assertSegmentsClear(tunnel, result.path());
         Snapshot wall = (x, y, z) -> x == 1 ? SOLID : AIR;
         assertFalse(engine.canArriveWithin(wall, new Vec(.7, 1, .5), new Vec(2.3, 1, .5), 2));
@@ -67,8 +67,8 @@ class FlightPathfinderTest {
         Snapshot open = (x, y, z) -> AIR;
         var connection = engine.clearConnection(open, start, rejoin, 64);
         assertFalse(connection.isEmpty());
-        assertEquals(rejoin, connection.getLast());
-        assertTrue(engine.canArriveWithin(open, start, connection.getFirst(), 3.001));
+        assertEquals(rejoin, Pathfinder.lastPoint(connection));
+        assertTrue(engine.canArriveWithin(open, start, connection.get(0), 3.001));
         assertSegmentsClear(open, connection);
         assertTrue(engine.clearConnection((x, y, z) -> x == 7 ? SOLID : AIR, start, rejoin, 64).isEmpty());
         assertTrue(engine.clearConnection((x, y, z) -> x == 7 ? UNKNOWN : AIR, start, rejoin, 64).isEmpty());

@@ -187,7 +187,7 @@ public final class FlightPathfinder {
 
     private static List<Vec> smooth(TerrainGeometry geometry, List<Vec> path) {
         var route = new ArrayList<Vec>();
-        route.add(path.getFirst());
+        route.add(path.get(0));
         int index = 0;
         while (index < path.size() - 1) {
             int next = Math.min(index + SMOOTH_LOOKAHEAD, path.size() - 1);

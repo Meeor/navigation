@@ -68,7 +68,7 @@ class PathfinderTest {
         World world = new World().floor(0, 3, 0, 0).put(4, 0, 0, UNKNOWN_CELL);
         var result = search(world, 0, 1, 0, 4, 1, 0, 3, 500);
         assertEquals(PARTIAL, result.status());
-        assertEquals(3.5, result.path().getLast().x(), 0.3);
+        assertEquals(3.5, Pathfinder.lastPoint(result.path()).x(), 0.3);
     }
 
     @Test
@@ -116,7 +116,7 @@ class PathfinderTest {
                 1000, () -> false, null, traces::add);
         assertEnd(result, 200, 1, 0);
         assertFalse(traces.isEmpty());
-        assertTrue(traces.getLast().stream().allMatch(point -> point.x() <= 60.5));
+        assertTrue(traces.get(traces.size() - 1).stream().allMatch(point -> point.x() <= 60.5));
     }
 
     @Test
@@ -185,7 +185,7 @@ class PathfinderTest {
                     return renewals.incrementAndGet() <= 5;
                 }, Pathfinder.Actions.WALKING, null, candidate -> {
                     if (sampledEnds.size() < 3) {
-                        sampledEnds.add(candidate.getLast().x());
+                        sampledEnds.add(Pathfinder.lastPoint(candidate).x());
                         elapsed.set(true);
                     }
                 });
@@ -367,7 +367,7 @@ class PathfinderTest {
         World world = new World().floor(0, 5, 0, 1).wall(4, 0);
         var start = new Pathfinder.Vec(.2, 1, .6);
         var known = pathfinder.search(world, start, new Pathfinder.Goal(4, 1, 0, 3), 1000, () -> false);
-        assertEquals(start, known.path().getFirst());
+        assertEquals(start, known.path().get(0));
         assertEnd(known, 3, 1, 0);
         world.put(2, 0, 0, UNKNOWN_CELL);
         var uncertain = pathfinder.search(world, start, new Pathfinder.Goal(4, 1, 0, 3), 1000, () -> false);
@@ -392,8 +392,8 @@ class PathfinderTest {
                 () -> false, samples::add);
         assertEnd(result, 150, 1, 0);
         assertFalse(samples.isEmpty());
-        assertThrows(UnsupportedOperationException.class, () -> samples.getFirst().clear());
-        assertTrue(result.debugNodes().size() >= samples.getLast().size());
+        assertThrows(UnsupportedOperationException.class, () -> samples.get(0).clear());
+        assertTrue(result.debugNodes().size() >= samples.get(samples.size() - 1).size());
         var disabled = pathfinder.search(world, at(0, 1, 0), new Pathfinder.Goal(150, 1, 0, 1), 1000,
                 () -> false, null);
         assertTrue(disabled.debugNodes().isEmpty());
@@ -719,7 +719,7 @@ class PathfinderTest {
 
     private static void assertEnd(Pathfinder.Result result, int x, int y, int z) {
         assertEquals(COMPLETE, result.status());
-        var end = result.path().getLast();
+        var end = Pathfinder.lastPoint(result.path());
         assertEquals(x, (int) Math.floor(end.x()));
         assertEquals(y, (int) Math.floor(end.y()));
         assertEquals(z, (int) Math.floor(end.z()));

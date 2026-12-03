@@ -389,7 +389,7 @@ public final class NavigationServer<P> implements AutoCloseable {
                 }
                 continue;
             }
-            var entry = session.transfers.sequencedEntrySet().getFirst();
+            var entry = session.transfers.entrySet().iterator().next();
             var transfer = entry.getValue();
             if (assetAllowed(player, entry.getKey())) {
                 send(player, "ASSET_PART", transfer.image.part(transfer.index));
@@ -428,13 +428,16 @@ public final class NavigationServer<P> implements AutoCloseable {
     }
 
     private void sendWorldSection() {
-        var entry = worldRequests.pollFirstEntry();
-        if (entry == null) {
+        var requests = worldRequests.entrySet().iterator();
+        if (!requests.hasNext()) {
             return;
         }
-        var player = platform.player(entry.getKey());
-        var session = sessions.get(entry.getKey());
+        var entry = requests.next();
+        UUID id = entry.getKey();
         var query = entry.getValue();
+        requests.remove();
+        var player = platform.player(id);
+        var session = sessions.get(id);
         if (session == null || player == null || !platform.canSend(player)) {
             return;
         }

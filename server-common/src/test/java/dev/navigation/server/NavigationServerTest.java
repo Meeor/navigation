@@ -136,7 +136,7 @@ class NavigationServerTest {
     }
 
     private static Destination destination() {
-        return new Destination("town", NavigationData.empty().pages().getFirst().id(), "마을", "",
+        return new Destination("town", NavigationData.empty().pages().get(0).id(), "마을", "",
                 OVERWORLD, 8, 64, 8, 3, 10, 10, "minecraft:compass");
     }
 

@@ -329,7 +329,7 @@ final class TerrainGeometry {
     }
 
     private Check checkMove(Vec from, List<Vec> points) {
-        Vec to = points.getLast();
+        Vec to = Pathfinder.lastPoint(points);
         Check result = Check.CLEAR;
         Vec previous = from;
         for (Vec point : points) {
@@ -347,7 +347,7 @@ final class TerrainGeometry {
             // Falling begins once the hitbox leaves the support surface. Clear the
             // whole remaining descent corridor so gravity cannot bring the player
             // into an obstacle between the checked upper and lower waypoints.
-            Vec ledge = points.getFirst();
+            Vec ledge = points.get(0);
             Vec bottom = new Vec(ledge.x(), to.y(), ledge.z());
             result = combine(result, clearance(ledge, bottom));
             result = combine(result, clearance(bottom, to));

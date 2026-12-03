@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "navigation-server-fabric",
+  "version": "0.1.0",
+  "name": "Navigation Server",
+  "description": "목적지와 지도 리소스를 공유하는 길안내 서버 모드",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "dev.navigation.server.fabric.NavigationFabricServer"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "fabric-api": "*",
+    "minecraft": "26.3",
+    "java": ">=25"
+  }
+}
+

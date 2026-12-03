@@ -520,7 +520,7 @@ public final class Pathfinder {
                 Vec center = new Vec(column.x + .5, from.point.y, column.z + .5);
                 if (!center.equals(top.point)) {
                     TerrainGeometry.Move move = actionTerrain.walk(top.terrain, top.point).clear().stream()
-                            .filter(candidate -> candidate.points().getLast().equals(center)).findFirst().orElse(null);
+                            .filter(candidate -> lastPoint(candidate.points()).equals(center)).findFirst().orElse(null);
                     if (move != null) top = extend(top, move, top.terrain, List.of());
                 }
             }
@@ -543,10 +543,10 @@ public final class Pathfinder {
                 var ordinary = actionTerrain.walk(current.terrain, current.point);
                 ActionTerrain.Edge drop = actionTerrain.moves(current.terrain, current.point, ordinary).stream()
                         .filter(edge -> {
-                            Block landing = Block.of(edge.move().points().getLast());
+                            Block landing = Block.of(lastPoint(edge.move().points()));
                             return landing.x == column.x && landing.z == column.z && landing.y >= y && landing.y < column.y;
                         })
-                        .min(Comparator.comparingDouble(edge -> edge.move().points().getLast().y()))
+                        .min(Comparator.comparingDouble(edge -> lastPoint(edge.move().points()).y()))
                         .orElse(null);
                 if (drop == null) return null;
                 remaining--;
@@ -586,12 +586,12 @@ public final class Pathfinder {
         }
 
         private static boolean towardColumn(TerrainGeometry.Move move, Block target, int gap, double maxY) {
-            Vec end = move.points().getLast();
+            Vec end = lastPoint(move.points());
             return end.y <= maxY + 1e-7 && horizontalGap(end, target) < gap;
         }
 
         private static double lineCost(TerrainGeometry.Move move, Block target) {
-            Vec end = move.points().getLast();
+            Vec end = lastPoint(move.points());
             return move.distance() + horizontalGap(end, target) + .25 * Math.abs(end.y - target.y);
         }
 
@@ -602,7 +602,7 @@ public final class Pathfinder {
 
         private static Visit extend(Visit base, TerrainGeometry.Move move, ActionTerrain.State terrain,
                                     List<ActionTerrain.Instruction> instructions) {
-            return new Visit(move.points().getLast(), base.distance + move.distance(), base, move.points(),
+            return new Visit(lastPoint(move.points()), base.distance + move.distance(), base, move.points(),
                     terrain, instructions, base.conditional || !instructions.isEmpty());
         }
 
@@ -618,7 +618,7 @@ public final class Pathfinder {
                 if (stand.equals(target)) return top;
                 if (horizontalGap != 0 && stand.y >= target.y - 1) {
                     for (TerrainGeometry.Move move : actionTerrain.walk(top.terrain, top.point).clear()) {
-                        Vec end = move.points().getLast();
+                        Vec end = lastPoint(move.points());
                         if (Block.of(end).equals(target)) {
                             return new Visit(end, top.distance + move.distance(), top, move.points(),
                                     top.terrain, List.of(), true);
@@ -629,7 +629,7 @@ public final class Pathfinder {
                 ActionTerrain.Edge step = actionTerrain.pillar(top.terrain, top.point);
                 if (step == null) return null;
                 remaining--;
-                top = new Visit(step.move().points().getLast(), top.distance + step.move().distance(),
+                top = new Visit(lastPoint(step.move().points()), top.distance + step.move().distance(),
                         top, step.move().points(), step.terrain(), step.instructions(), true);
             }
             return null;
@@ -638,7 +638,7 @@ public final class Pathfinder {
         private long enqueue(Visit current, TerrainGeometry.Move move, ActionTerrain.State terrain,
                              List<ActionTerrain.Instruction> instructions, Map<Object, Visit> best,
                              PriorityQueue<QueueEntry> pending, Set<Block> targets, long sequence, boolean preferWallClearance) {
-            Vec destination = move.points().getLast();
+            Vec destination = lastPoint(move.points());
             double travelled = current.distance + move.distance();
             Object position = Visit.position(destination, terrain);
             Visit previous = best.get(position);
@@ -685,7 +685,8 @@ public final class Pathfinder {
             int waypoint = path.size();
             for (Visit current = end; current.parent != null; current = current.parent) {
                 waypoint -= current.edge.size();
-                for (ActionTerrain.Instruction instruction : current.instructions.reversed()) {
+                for (int i = current.instructions.size() - 1; i >= 0; i--) {
+                    ActionTerrain.Instruction instruction = current.instructions.get(i);
                     Block block = instruction.block();
                     instructions.addFirst(new Action(instruction.type(), block.x, block.y, block.z,
                             waypoint + instruction.offset()));
@@ -767,6 +768,10 @@ public final class Pathfinder {
 
     private static double axisDistance(double point, int min) {
         return Math.max(0, Math.max(min - point, point - (min + 1d)));
+    }
+
+    static Vec lastPoint(List<Vec> points) {
+        return points.get(points.size() - 1);
     }
 
     static double distance(Vec from, Vec to) {

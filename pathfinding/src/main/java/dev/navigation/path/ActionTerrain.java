@@ -104,7 +104,7 @@ final class ActionTerrain {
         double dropLimit = ordinaryDropLimit();
         if (dropLimit >= TerrainGeometry.MAX_DROP) return moves;
         return new Movements(moves.clear().stream()
-                .filter(move -> from.y() - move.points().getLast().y() <= dropLimit + EPSILON)
+                .filter(move -> from.y() - Pathfinder.lastPoint(move.points()).y() <= dropLimit + EPSILON)
                 .toList(), moves.unknown());
     }
 
@@ -174,8 +174,8 @@ final class ActionTerrain {
                 : Map.of(anchor, Change.OPEN_LOWER, upper, Change.OPEN_UPPER), 0, 0);
         if (view(opened).dry.standable(from) != Check.CLEAR) return;
         for (Move move : walk(opened, from).clear()) {
-            Vec to = move.points().getLast();
-            if (ordinary.clear().stream().anyMatch(existing -> existing.points().getLast().equals(to))) continue;
+            Vec to = Pathfinder.lastPoint(move.points());
+            if (ordinary.clear().stream().anyMatch(existing -> Pathfinder.lastPoint(existing.points()).equals(to))) continue;
             edges.add(new Edge(weighted(move, OPEN_COST), opened, List.of(new Instruction(ActionType.OPEN_DOOR, anchor, 0))));
         }
     }
@@ -193,9 +193,9 @@ final class ActionTerrain {
     private void addCeilingBreak(List<Edge> moves, State state, Vec from, Block ceiling, Movements ordinary) {
         State after = state.edit(Map.of(ceiling, Change.REMOVED), 0, 0);
         for (Move move : view(after).dry.moves(from).clear()) {
-            Vec destination = move.points().getLast();
+            Vec destination = Pathfinder.lastPoint(move.points());
             if (destination.y() <= from.y() + EPSILON
-                    || ordinary.clear().stream().anyMatch(existing -> existing.points().getLast().equals(destination))) continue;
+                    || ordinary.clear().stream().anyMatch(existing -> Pathfinder.lastPoint(existing.points()).equals(destination))) continue;
             moves.add(new Edge(weighted(move, BREAK_COST), after, List.of(new Instruction(ActionType.BREAK, ceiling, 0))));
         }
     }
@@ -257,7 +257,7 @@ final class ActionTerrain {
         if (breakableCollision(state, target)) removed.add(target);
         if (removed.isEmpty()) return;
         // Solid material above the opening must remain a stable block after the edit.
-        if (!stableAfterRemoval(state, above(removed.getFirst()))) return;
+        if (!stableAfterRemoval(state, above(removed.get(0)))) return;
         Map<Block, Change> edits = new HashMap<>();
         for (Block block : removed) {
             if (!closedToHazards(state, block)) return;
@@ -269,7 +269,7 @@ final class ActionTerrain {
         List<Instruction> instructions = removed.stream()
                 .map(block -> new Instruction(ActionType.BREAK, block, 0)).toList();
         for (Vec to : modified.stands(target).clear()) {
-            if (ordinary.clear().stream().anyMatch(move -> move.points().getLast().equals(to))) continue;
+            if (ordinary.clear().stream().anyMatch(move -> Pathfinder.lastPoint(move.points()).equals(to))) continue;
             Move move = modified.walk(from, to);
             if (move != null) {
                 moves.add(new Edge(weighted(move, BREAK_COST * removed.size()), after, instructions));
@@ -351,7 +351,7 @@ final class ActionTerrain {
                 if (!vertical && height <= ordinaryDrop + EPSILON) continue;
                 Move drop = drop(view.dry, from, to, vertical);
                 if (drop == null) continue;
-                if (vertical && view.dry.standable(drop.points().getLast()) != Check.CLEAR) continue;
+                if (vertical && view.dry.standable(Pathfinder.lastPoint(drop.points())) != Check.CLEAR) continue;
                 landed = true;
                 if (vertical && height <= ordinaryDrop + EPSILON) {
                     moves.add(dropEdge(drop, state, null, target, 0, floorBreak));
@@ -435,7 +435,7 @@ final class ActionTerrain {
         if (state.changes.isEmpty()) return original;
         View view = changed.get(state);
         if (view != null) return view;
-        if (changed.size() >= EDIT_CACHE_SIZE) changed.pollFirstEntry();
+        if (changed.size() >= EDIT_CACHE_SIZE) changed.remove(changed.keySet().iterator().next());
         view = new View(geometry(state, false), geometry(state, true));
         changed.put(state, view);
         return view;
@@ -496,7 +496,7 @@ final class ActionTerrain {
     }
 
     private static boolean full(Cell cell) {
-        return cell.known() && !cell.hazardous() && cell.boxes().contains(SOLID.boxes().getFirst());
+        return cell.known() && !cell.hazardous() && cell.boxes().contains(SOLID.boxes().get(0));
     }
 
     private static Block below(Block block) {
