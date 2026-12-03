@@ -1,0 +1,10 @@
+pluginManagement {
+    repositories {
+        maven { url = 'https://maven.fabricmc.net/' }
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'navigation'
+include 'common', 'pathfinding', 'server-common', 'client-fabric', 'server-fabric', 'server-paper'

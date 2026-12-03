@@ -1,0 +1,82 @@
+plugins {
+    id 'fabric-loom' version '1.17.19' apply false
+}
+
+subprojects {
+    apply plugin: 'java-library'
+    group = 'dev.navigation'
+    version = '0.1.0'
+
+    repositories {
+        mavenCentral()
+        maven { url = 'https://maven.fabricmc.net/' }
+        maven { url = 'https://repo.papermc.io/repository/maven-public/' }
+    }
+
+    java {
+        toolchain.languageVersion = JavaLanguageVersion.of(21)
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.release = 21
+    }
+    dependencies {
+        testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+        testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
+    }
+    tasks.withType(Test).configureEach { useJUnitPlatform() }
+}
+
+project(':common') {
+    dependencies { api 'com.google.code.gson:gson:2.13.2' }
+}
+
+project(':server-common') {
+    dependencies { api project(':common') }
+}
+
+['client-fabric', 'server-fabric'].each { name ->
+    project(":$name") {
+        apply plugin: 'fabric-loom'
+        sourceSets.main.java.srcDir(rootProject.file('fabric-shared/src/main/java'))
+        dependencies {
+            minecraft 'com.mojang:minecraft:1.21.11'
+            mappings 'net.fabricmc:yarn:1.21.11+build.1:v2'
+            modImplementation 'net.fabricmc:fabric-loader:0.19.4'
+            modImplementation 'net.fabricmc.fabric-api:fabric-api:0.141.6+1.21.11'
+            implementation project(':common')
+            include project(':common')
+            if (name == 'client-fabric') {
+                implementation project(':pathfinding')
+                include project(':pathfinding')
+            } else {
+                implementation project(':server-common')
+                include project(':server-common')
+            }
+        }
+        tasks.named('remapJar') {
+            archiveBaseName = (name == 'client-fabric' ? 'Navigation-Client' : 'Navigation-Server-Fabric')
+        }
+    }
+}
+
+project(':server-paper') {
+    dependencies {
+        implementation project(':server-common')
+        compileOnly 'io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT'
+    }
+    tasks.named('jar') {
+        archiveBaseName = 'Navigation-Server-Paper'
+        from project(':common').sourceSets.main.output
+        from project(':server-common').sourceSets.main.output
+    }
+}
+
+tasks.register('assembleDist', Sync) {
+    def artifacts = [project(':client-fabric').tasks.named('remapJar'),
+                     project(':server-fabric').tasks.named('remapJar'),
+                     project(':server-paper').tasks.named('jar')]
+    from artifacts
+    into layout.buildDirectory.dir('dist')
+}

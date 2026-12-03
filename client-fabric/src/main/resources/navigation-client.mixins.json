@@ -1,0 +1,6 @@
+{
+  "required": true,
+  "package": "dev.navigation.client.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["ToastManagerSlots", "ClientWorldTerrainChanges", "TrapdoorBlockType"]
+}
