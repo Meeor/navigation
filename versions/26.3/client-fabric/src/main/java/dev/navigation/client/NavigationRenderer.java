@@ -1,8 +1,5 @@
 package dev.navigation.client;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import com.mojang.renderpearl.api.pipeline.CompareOp;
-import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import org.joml.Matrix4f;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -17,9 +14,7 @@ import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.client.renderer.SubmitNodeCollector;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
-import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -76,11 +71,6 @@ final class NavigationRenderer {
     private static final int GOAL_NAME_MAX_WIDTH = 160;
     private static final int GOAL_NAME_MARGIN = 4;
     private static final int GOAL_NAME_PADDING = 3;
-    private static final RenderType OCCLUDED_BREAK_LINES = RenderType.create("navigation_occluded_break_lines",
-            RenderSetup.builder(RenderPipeline.builder(RenderPipelines.LINES_SNIPPET)
-                    .withLocation(Identifier.fromNamespaceAndPath("navigation", "pipeline/occluded_break_lines"))
-                    .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN, false))
-                    .build()).createRenderSetup());
     private NavigationRenderer() {}
 
     static void renderMeshes(LevelRenderContext context, NavigationController route) {
@@ -189,7 +179,7 @@ final class NavigationRenderer {
         var client = Minecraft.getInstance();
         var destination = route.destination();
         if (destination == null || client.player == null || client.level != route.activeWorld()) return;
-        var camera = client.gameRenderer.mainCamera();
+        var camera = NavigationGameClient.camera(client);
         var goal = new Vec3(destination.x() + .5, destination.y(), destination.z() + .5);
         Vec3 anchor = goal.add(0, 2.23, 0);
         if (anchor.subtract(camera.position()).dot(new Vec3(camera.forwardVector())) <= .05) return;
@@ -496,7 +486,7 @@ final class NavigationRenderer {
                                       VoxelShape shape, int x, int y, int z, RenderType layer, int color, float width) {
         matrices.pushPose();
         matrices.translate(x - camera.x, y - camera.y, z - camera.z);
-        submits.submitShapeOutline(matrices, shape, layer, color, width, false);
+        NavigationShapeOutline.submit(submits, matrices, shape, layer, color, width);
         matrices.popPose();
     }
 
@@ -511,7 +501,7 @@ final class NavigationRenderer {
         var columns = new HashMap<Long, Integer>();
         for (Action action : breaks) {
             submitOutline(submits, matrices, camera, ACTION_BOX, action.x(), action.y(), action.z(),
-                    OCCLUDED_BREAK_LINES, (BREAK_RED & 0xffffff) | 0x78000000, 1.1f);
+                    NavigationRenderTypes.OCCLUDED_BREAK_LINES, (BREAK_RED & 0xffffff) | 0x78000000, 1.1f);
             columns.merge(BlockPos.asLong(action.x(), 0, action.z()), 1, Integer::sum);
         }
         for (Action action : breaks) {

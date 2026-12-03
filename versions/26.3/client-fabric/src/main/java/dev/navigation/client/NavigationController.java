@@ -1128,7 +1128,7 @@ final class NavigationController {
     }
 
     void notify(Minecraft client, String title, String label, boolean busy) {
-        toast.show(title, label, busy, client.gui.toastManager().getNotificationDisplayTimeMultiplier());
+        toast.show(title, label, busy, NavigationGameClient.toastManager(client).getNotificationDisplayTimeMultiplier());
     }
 
     ScreenRectangle renderNotices(GuiGraphicsExtractor context) {

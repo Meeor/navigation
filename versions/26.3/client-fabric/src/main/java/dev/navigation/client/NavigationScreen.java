@@ -1438,11 +1438,11 @@ public final class NavigationScreen extends Screen {
     }
 
     private void confirm(String title, String message, String action, Runnable confirmed) {
-        minecraft.gui.setScreen(new ConfirmScreen(accepted -> {
+        NavigationGameClient.setScreen(minecraft, new ConfirmScreen(accepted -> {
             if (accepted) {
                 confirmed.run();
             }
-            minecraft.gui.setScreen(this);
+            NavigationGameClient.setScreen(minecraft, this);
         }, Component.literal(title), Component.literal(message), Component.literal(action), Component.literal("취소")));
     }
 

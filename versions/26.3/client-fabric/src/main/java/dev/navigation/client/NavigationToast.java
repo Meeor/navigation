@@ -64,7 +64,7 @@ final class NavigationToast {
         int minimumHeight = Math.max(44, width / 4);
         List<Card> cards = entries.stream().map(entry -> layout(font, entry, textWidth, minimumHeight)).toList();
         int bottomLimit = screenHeight - 24;
-        int occupied = ((ToastManagerSlots) client.gui.toastManager()).navigation$occupiedSpaces().length();
+        int occupied = ((ToastManagerSlots) NavigationGameClient.toastManager(client)).navigation$occupiedSpaces().length();
         int right = screenWidth - MARGIN;
         int y = MARGIN + occupied * 32;
         int fullHeight = cards.stream().mapToInt(card -> card.height() + GAP).sum();

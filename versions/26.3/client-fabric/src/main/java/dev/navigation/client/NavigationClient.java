@@ -73,8 +73,7 @@ public final class NavigationClient implements ClientModInitializer {
             nextHello = tick;
         }));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> reset(client)));
-        open = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.navigation.open", InputConstants.Type.KEYBOARD,
-                InputConstants.KEY_N, KeyMapping.Category.MISC));
+        open = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.navigation.open", InputConstants.KEY_N, KeyMapping.Category.MISC));
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
         ClientChunkEvents.CHUNK_LOAD.register((world, chunk) -> route.chunkLoaded(world, chunk.getPos().x(), chunk.getPos().z()));
         ClientChunkEvents.CHUNK_UNLOAD.register((world, chunk) -> route.chunkChanged(world, chunk.getPos().x(), chunk.getPos().z()));
@@ -137,7 +136,7 @@ public final class NavigationClient implements ClientModInitializer {
 
     private boolean tryQuickOpen(Minecraft client, Player player, Level world, InteractionHand hand) {
         if (!world.isClientSide() || player.isSpectator() || hand != InteractionHand.MAIN_HAND || quickItem == null
-                || client.player != player || client.gui.screen() != null || (state == null && !hasLocalMap(client))) {
+                || client.player != player || NavigationGameClient.screen(client) != null || (state == null && !hasLocalMap(client))) {
             return false;
         }
         var stack = player.getMainHandItem();
@@ -209,7 +208,7 @@ public final class NavigationClient implements ClientModInitializer {
         if (pendingSave != null && tick >= pendingSave.deadline()) {
             var expired = pendingSave;
             pendingSave = null;
-            if (client.gui.screen() == expired.screen() && state != null) {
+            if (NavigationGameClient.screen(client) == expired.screen() && state != null) {
                 expired.screen().onSaveResult(false, "저장 응답 시간이 초과되었습니다. 서버 내용을 확인하세요.", state.snapshot());
             }
             send("HELLO", null);
@@ -223,7 +222,7 @@ public final class NavigationClient implements ClientModInitializer {
             open(client, screen == MapScreen.EDIT);
         }
         while (open.consumeClick()) {
-            if (client.gui.screen() == null) open(client, false);
+            if (NavigationGameClient.screen(client) == null) open(client, false);
         }
     }
 
@@ -231,9 +230,9 @@ public final class NavigationClient implements ClientModInitializer {
         String id = route.destination() == null ? null : route.destination().id();
         if (!java.util.Objects.equals(lastActiveId, id)) {
             lastActiveId = id;
-            if (client.gui.screen() instanceof NavigationScreen screen) screen.setActiveDestination(id);
+            if (NavigationGameClient.screen(client) instanceof NavigationScreen screen) screen.setActiveDestination(id);
         }
-        if (client.gui.screen() instanceof NavigationScreen screen) screen.setEstimatedRouteDistance(route.estimatedRouteDistance());
+        if (NavigationGameClient.screen(client) instanceof NavigationScreen screen) screen.setEstimatedRouteDistance(route.estimatedRouteDistance());
     }
 
     private void open(Minecraft client, boolean edit) {
@@ -273,13 +272,13 @@ public final class NavigationClient implements ClientModInitializer {
             return assets.get(name);
         }, backgrounds);
         screen.setActiveDestination(route.destination() == null ? null : route.destination().id());
-        client.gui.setScreen(screen);
+        NavigationGameClient.setScreen(client, screen);
     }
 
     private void save(Minecraft client, long revision, Snapshot draft) {
         try {
             NavigationData.validate(draft);
-            if (state != null && state.editing() && client.gui.screen() instanceof NavigationScreen screen) {
+            if (state != null && state.editing() && NavigationGameClient.screen(client) instanceof NavigationScreen screen) {
                 if (pendingSave != null) {
                     saveReply(client, false, "이전 저장 요청의 결과를 기다리는 중입니다.", state.snapshot());
                     return;
@@ -315,7 +314,7 @@ public final class NavigationClient implements ClientModInitializer {
                     if (pendingSave != null && reply.requestId() == pendingSave.requestId()) {
                         PendingSave finished = pendingSave;
                         pendingSave = null;
-                        if (state != null && client.gui.screen() == finished.screen()) {
+                        if (state != null && NavigationGameClient.screen(client) == finished.screen()) {
                             finished.screen().onSaveResult(reply.success(), reply.message(), state.snapshot());
                         }
                     }
@@ -335,7 +334,7 @@ public final class NavigationClient implements ClientModInitializer {
         if (incoming.backgrounds() == null || incoming.backgrounds().size() > 256
                 || incoming.backgrounds().stream().anyMatch(name -> !NavigationData.validBackground(name))) return;
         if (state == null && local != null) {
-            if (client.gui.screen() instanceof NavigationScreen) client.gui.setScreen(null);
+            if (NavigationGameClient.screen(client) instanceof NavigationScreen) NavigationGameClient.setScreen(client, null);
             route.stop(client);
             local = null;
         }
@@ -348,9 +347,9 @@ public final class NavigationClient implements ClientModInitializer {
         }
         state = incoming;
         reconcileRoute(client, state.snapshot());
-        if (client.gui.screen() instanceof NavigationScreen screen) {
+        if (NavigationGameClient.screen(client) instanceof NavigationScreen screen) {
             if (screen.editing() && !state.editing()) {
-                client.gui.setScreen(null);
+                NavigationGameClient.setScreen(client, null);
                 route.notify(client, "편집 권한이 변경되었습니다", "", false);
             } else {
                 screen.onServerSnapshot(state.snapshot(), state.backgrounds());
@@ -376,7 +375,7 @@ public final class NavigationClient implements ClientModInitializer {
     }
 
     private static void saveReply(Minecraft client, boolean success, String detail, Snapshot current) {
-        if (client.gui.screen() instanceof NavigationScreen screen) screen.onSaveResult(success, detail, current);
+        if (NavigationGameClient.screen(client) instanceof NavigationScreen screen) screen.onSaveResult(success, detail, current);
     }
 
     private void reset(Minecraft client) {
