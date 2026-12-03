@@ -34,12 +34,13 @@ Minecraft용 길안내 모드입니다. 지도에서 목적지를 고르면 경�
 
 | 환경 | 설치할 파일 | 위치 |
 |---|---|---|
-| 플레이어 | 해당 버전의 `Navigation-Client-*.jar` | Fabric 클라이언트의 `mods/` |
-| Fabric 멀티플레이 서버 | 해당 버전의 `Navigation-Server-Fabric-*.jar` | Fabric 서버의 `mods/` |
+| 플레이어·싱글플레이 | `Navigation-Client-0.1.0.jar` | Fabric 클라이언트의 `mods/` |
+| Fabric 멀티플레이 서버 | `Navigation-Server-Fabric-0.1.0.jar` | Fabric 서버의 `mods/` |
 | Paper 멀티플레이 서버 | `Navigation-Server-Paper-0.1.0.jar` | Paper 서버의 `plugins/` |
-| 싱글플레이 | 클라이언트 JAR, Loader, Fabric API | 클라이언트 `mods/`. 월드별 로컬 목적지 사용 |
 
-멀티플레이에서는 접속하는 Minecraft 버전에 맞는 클라이언트 JAR을 사용합니다. Fabric JAR 파일명 끝의 `-mc<버전>`으로 대상을 구분합니다. 기본 빌드인 1.21.11에는 버전 접미사가 없습니다. Paper는 모든 기동 검증 대상에서 같은 플러그인 JAR을 사용합니다.
+배포 파일 세 개는 `build/dist/universal/`에 모입니다. Fabric 통합 JAR을 설치하면 Loader가 실행 중인 Minecraft 버전에 맞는 내부 모드를 선택합니다. 표에서 해당 버전의 Java, Fabric Loader, Fabric API를 확인하세요. 기존에 버전별 Navigation JAR을 설치했다면 `mods/`에서 해당 파일을 빼고 통합 JAR을 넣으세요. 싱글플레이는 월드별 로컬 목적지를 사용합니다.
+
+통합본은 23개 버전의 Loader 선택을 확인했습니다. 1.20.1, 1.21.11, 26.1, 26.3의 Fabric 전용 서버에서는 통합 서버 JAR로 기동해 `/nav reload`를 실행했습니다.
 
 ### Paper 기동 검증
 
@@ -60,6 +61,12 @@ $env:JAVA_HOME = 'C:\경로\jdk-25'
 .\gradlew.bat assembleDist
 .\gradlew.bat '-PminecraftVersion=1.20.1' assembleDist
 .\gradlew.bat '-PminecraftVersion=26.3' assembleDist
+```
+
+버전별 JAR을 다시 만들 때는 `-PminecraftVersion`에 지원표의 Minecraft 버전을 각각 지정합니다. 모든 버전의 배포 파일을 준비한 뒤 `assembleUniversalDist`로 통합 배포본을 만듭니다.
+
+```powershell
+.\gradlew.bat assembleUniversalDist
 ```
 
 개발용 `:client-fabric:runClient`는 Gradle이 버전에 맞게 준비한 Fabric API를 사용합니다. 기본 버전의 게임 폴더는 `client-fabric/run/`입니다. 다른 버전의 테스트 월드와 설정은 그 아래 버전별 경로에 저장됩니다. 배포용 JAR은 해당 버전의 일반 Fabric 클라이언트 프로필에서 사용합니다.

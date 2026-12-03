@@ -4,7 +4,8 @@ plugins {
     id 'com.gradleup.shadow' version '9.6.1' apply false
 }
 
-def minecraftTarget = providers.gradleProperty('minecraftVersion').getOrElse('1.21.11')
+def defaultMinecraftTarget = '1.21.11'
+def minecraftTarget = providers.gradleProperty('minecraftVersion').getOrElse(defaultMinecraftTarget)
 def targets = [
         '1.20.1' : [javaVersion: 17, yarn: '1.20.1+build.10', loader: '0.19.4', fabricApi: '0.92.12+1.20.1'],
         '1.20.2' : [javaVersion: 17, yarn: '1.20.2+build.4', loader: '0.19.4', fabricApi: '0.91.6+1.20.2', overlays: ['1.20.2', '1.20.1']],
@@ -36,6 +37,8 @@ if (target == null) {
 }
 def fabricProjects = ['client-fabric', 'server-fabric']
 def remap = target.yarn != null
+def distributionFolder = { gameVersion -> gameVersion == defaultMinecraftTarget ? 'dist' : "dist/${gameVersion}" }
+def fabricArchiveSuffix = { gameVersion -> gameVersion == defaultMinecraftTarget ? '' : "-mc${gameVersion}" }
 
 subprojects {
     apply plugin: 'java-library'
@@ -85,7 +88,7 @@ distributionNames.each { name, distributionName ->
             implementation.extendsFrom navigationLibraries
         }
 
-        def archiveSuffix = minecraftTarget == '1.21.11' || name == 'server-paper' ? '' : "-mc${minecraftTarget}"
+        def archiveSuffix = name == 'server-paper' ? '' : fabricArchiveSuffix(minecraftTarget)
         tasks.named('shadowJar') {
             archiveBaseName = distributionName
             archiveClassifier = fabricProjects.contains(name) && remap ? 'shadow-dev' : ''
@@ -174,7 +177,7 @@ fabricProjects.each { name ->
             tasks.named('remapJar') {
                 inputFile.set(shaded.flatMap { it.archiveFile })
                 archiveBaseName = distributionNames[name]
-                archiveVersion = minecraftTarget == '1.21.11' ? project.version : "${project.version}-mc${minecraftTarget}"
+                archiveVersion = "${project.version}${fabricArchiveSuffix(minecraftTarget)}"
             }
         } else {
             tasks.named('assemble') { dependsOn tasks.named('shadowJar') }
@@ -194,5 +197,117 @@ tasks.register('assembleDist', Copy) {
     from project(':client-fabric').tasks.named(fabricTask)
     from project(':server-fabric').tasks.named(fabricTask)
     from project(':server-paper').tasks.named('shadowJar')
-    into layout.buildDirectory.dir(minecraftTarget == '1.21.11' ? 'dist' : "dist/${minecraftTarget}")
+    into layout.buildDirectory.dir(distributionFolder(minecraftTarget))
+}
+
+tasks.register('assembleUniversalDist') {
+    group = 'distribution'
+    description = 'Packages the built Minecraft variants into the three Navigation release JARs.'
+
+    def releaseVersion = project(':common').version.toString()
+    def bundles = [
+            [projectName: 'client-fabric', modId: 'navigation-client', environment: 'client', title: 'Navigation Client'],
+            [projectName: 'server-fabric', modId: 'navigation-server-fabric', environment: '*', title: 'Navigation Server'],
+    ]
+    def variants = targets.collectEntries { gameVersion, profile ->
+        [(gameVersion): [java: ">=${profile.javaVersion}", loader: ">=${profile.loader}"]]
+    }
+    def fabricFiles = bundles.collectEntries { bundle ->
+        def name = distributionNames[bundle.projectName]
+        [(bundle.modId): targets.keySet().collectEntries { gameVersion ->
+            def filename = "${name}-${releaseVersion}${fabricArchiveSuffix(gameVersion)}.jar"
+            [(gameVersion): layout.buildDirectory.file("${distributionFolder(gameVersion)}/${filename}").get().asFile]
+        }]
+    }
+    def paperName = "${distributionNames['server-paper']}-${releaseVersion}.jar"
+    def paperInput = layout.buildDirectory.file("dist/${paperName}").get().asFile
+    def allInputs = fabricFiles.values().collectMany { it.values() as List } + paperInput
+    def outputNames = bundles.collect { "${distributionNames[it.projectName]}-${releaseVersion}.jar" } + paperName
+    def outputFolder = layout.buildDirectory.dir('dist/universal')
+
+    inputs.files(allInputs)
+    inputs.property('variants', groovy.json.JsonOutput.toJson(variants))
+    outputs.files(outputNames.collect { name -> outputFolder.map { it.file(name) } })
+
+    doLast {
+        def missing = allInputs.findAll { !it.isFile() }
+        if (!missing.isEmpty()) {
+            throw new GradleException('Build the missing release JARs with assembleDist before packaging:\n' +
+                    missing.collect { "  ${project.relativePath(it)}" }.join('\n'))
+        }
+
+        def staged = temporaryDir.toPath()
+        def paper = paperInput.bytes
+        if (readZipEntry(paper, 'plugin.yml') == null) {
+            throw new GradleException("Missing plugin.yml in ${paperInput.name}")
+        }
+        java.nio.file.Files.write(staged.resolve(paperName), paper)
+
+        bundles.each { bundle ->
+            def contents = fabricFiles[bundle.modId].collectEntries { gameVersion, file ->
+                def bytes = file.bytes
+                def manifest = readZipEntry(bytes, 'fabric.mod.json')
+                if (manifest == null) {
+                    throw new GradleException("Missing fabric.mod.json in ${file.name}")
+                }
+                def metadata = new groovy.json.JsonSlurper().parse(manifest)
+                def expected = variants[gameVersion]
+                if (metadata.id != bundle.modId || metadata.version != releaseVersion ||
+                        metadata.environment != bundle.environment || metadata.depends?.minecraft != gameVersion ||
+                        metadata.depends?.java != expected.java || metadata.depends?.fabricloader != expected.loader ||
+                        !metadata.depends?.get('fabric-api')) {
+                    throw new GradleException("Unexpected Fabric metadata in ${file.name}")
+                }
+                [("META-INF/jars/mc-${gameVersion}.jar".toString()): bytes]
+            }
+
+            def minimumProfile = targets.values().min { it.javaVersion }
+            def metadata = [
+                    schemaVersion: 1,
+                    id: "${bundle.modId}-bundle",
+                    version: releaseVersion,
+                    name: "${bundle.title} Bundle",
+                    environment: bundle.environment,
+                    depends: [
+                            minecraft: targets.keySet() as List,
+                            java: ">=${minimumProfile.javaVersion}",
+                            fabricloader: ">=${minimumProfile.loader}",
+                            'fabric-api': '*',
+                            (bundle.modId): "=${releaseVersion}",
+                    ],
+                    jars: contents.keySet().collect { [file: it] },
+            ]
+            def outputName = "${distributionNames[bundle.projectName]}-${releaseVersion}.jar"
+            java.nio.file.Files.newOutputStream(staged.resolve(outputName)).withCloseable { stream ->
+                new java.util.zip.ZipOutputStream(stream).withCloseable { zip ->
+                    writeZipEntry(zip, 'fabric.mod.json', groovy.json.JsonOutput.toJson(metadata).getBytes('UTF-8'))
+                    contents.each { path, bytes -> writeZipEntry(zip, path, bytes) }
+                }
+            }
+        }
+
+        def destination = outputFolder.get().asFile.toPath()
+        java.nio.file.Files.createDirectories(destination)
+        outputNames.each { name ->
+            java.nio.file.Files.move(staged.resolve(name), destination.resolve(name), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+}
+
+static byte[] readZipEntry(byte[] archive, String name) {
+    new java.util.zip.ZipInputStream(new ByteArrayInputStream(archive)).withCloseable { zip ->
+        java.util.zip.ZipEntry entry
+        while ((entry = zip.nextEntry) != null) {
+            if (entry.name == name) return zip.readAllBytes()
+        }
+        null
+    }
+}
+
+static void writeZipEntry(java.util.zip.ZipOutputStream zip, String name, byte[] bytes) {
+    def entry = new java.util.zip.ZipEntry(name)
+    entry.time = 0L
+    zip.putNextEntry(entry)
+    zip.write(bytes)
+    zip.closeEntry()
 }
