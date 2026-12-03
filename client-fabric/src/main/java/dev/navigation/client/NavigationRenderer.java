@@ -72,16 +72,18 @@ final class NavigationRenderer {
     private static final double WALK_LIFT = WALK_RADIUS + .063;
     private static final double FLIGHT_RADIUS = .16;
     private static final double FLIGHT_LIFT = .22;
-    private static final double TUBE_DIAGONAL = Math.sqrt(.5);
-    private static final double[] TUBE_RING_U = {1, TUBE_DIAGONAL, 0, -TUBE_DIAGONAL, -1, -TUBE_DIAGONAL, 0, TUBE_DIAGONAL};
-    private static final double[] TUBE_RING_V = {0, TUBE_DIAGONAL, 1, TUBE_DIAGONAL, 0, -TUBE_DIAGONAL, -1, -TUBE_DIAGONAL};
+    private static final int TUBE_SIDES = 24;
+    private static final double[] TUBE_RING_U = new double[TUBE_SIDES];
+    private static final double[] TUBE_RING_V = new double[TUBE_SIDES];
+    private static final double CONE_SPACING = 5;
+    private static final double CONE_GAP = .055;
     private static final double MAX_STEP_DRAW_RUN = .28;
     private static final double MIN_RUN = 1e-4;
-    private static final double ARROW_SPEED = 5.0;
     private static final int GOAL_NAME_MAX_WIDTH = 160;
     private static final int GOAL_NAME_MARGIN = 4;
     private static final int GOAL_NAME_PADDING = 3;
-    private static final RenderLayer ROUTE_SURFACES = createRouteSurfaces();
+    private static final RenderLayer ROUTE_SURFACES = createSurfaces("route_surfaces", false);
+    private static final RenderLayer MARKER_SURFACES = createSurfaces("marker_surfaces", true);
     private static final RenderLayer OCCLUDED_BREAK_LINES = RenderLayer.of("navigation_occluded_break_lines",
             RenderSetup.builder(RenderPipeline.builder(RenderPipelines.RENDERTYPE_LINES_SNIPPET)
                     .withLocation(Identifier.of("navigation", "pipeline/occluded_break_lines"))
@@ -91,35 +93,46 @@ final class NavigationRenderer {
     private static final BufferAllocator MESH_ALLOCATOR = new BufferAllocator(16_384);
     private static final VertexConsumerProvider.Immediate MESHES = VertexConsumerProvider.immediate(MESH_ALLOCATOR);
 
+    static {
+        for (int i = 0; i < TUBE_SIDES; i++) {
+            double angle = i * Math.TAU / TUBE_SIDES;
+            TUBE_RING_U[i] = Math.cos(angle);
+            TUBE_RING_V[i] = Math.sin(angle);
+        }
+    }
+
     private NavigationRenderer() {}
 
-    private static RenderLayer createRouteSurfaces() {
-        if (!FabricLoader.getInstance().isModLoaded("iris")) return RenderLayers.debugQuads();
-
-        // Iris omits vanilla debug quads from its shader mappings. Give Navigation's quads their own pipeline.
-        var pipeline = RenderPipeline.builder()
-                .withLocation(Identifier.of("navigation", "pipeline/route_surfaces"))
+    private static RenderLayer createSurfaces(String name, boolean translucent) {
+        boolean iris = FabricLoader.getInstance().isModLoaded("iris");
+        if (translucent && !iris) return RenderLayers.debugQuads();
+        var builder = RenderPipeline.builder()
+                .withLocation(Identifier.of("navigation", "pipeline/" + name))
                 .withVertexShader("core/position_color")
                 .withFragmentShader("core/position_color")
                 .withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER)
                 .withUniform("Projection", UniformType.UNIFORM_BUFFER)
-                .withBlend(BlendFunction.TRANSLUCENT)
-                .withDepthWrite(false)
+                .withDepthWrite(!translucent)
                 .withCull(false)
-                .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS)
-                .build();
-        try {
-            // Resolve Iris's optional client API once, before the route is first drawn.
-            var api = Class.forName("net.irisshaders.iris.api.v0.IrisApi");
-            var program = Class.forName("net.irisshaders.iris.api.v0.IrisProgram");
-            var instance = api.getMethod("getInstance").invoke(null);
-            api.getMethod("assignPipeline", RenderPipeline.class, program)
-                    .invoke(instance, pipeline, program.getField("BASIC").get(null));
-            return RenderLayer.of("navigation_route_surfaces", RenderSetup.builder(pipeline).translucent().build());
-        } catch (ReflectiveOperationException | LinkageError e) {
-            LoggerFactory.getLogger(NavigationRenderer.class).debug("Could not register Navigation's route pipeline with Iris", e);
-            return RenderLayers.debugQuads();
+                .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS);
+        if (translucent) builder.withBlend(BlendFunction.TRANSLUCENT);
+        var pipeline = builder.build();
+        if (iris) {
+            try {
+                // Iris omits vanilla debug quads from its shader mappings.
+                var api = Class.forName("net.irisshaders.iris.api.v0.IrisApi");
+                var program = Class.forName("net.irisshaders.iris.api.v0.IrisProgram");
+                var instance = api.getMethod("getInstance").invoke(null);
+                api.getMethod("assignPipeline", RenderPipeline.class, program)
+                        .invoke(instance, pipeline, program.getField("BASIC").get(null));
+            } catch (ReflectiveOperationException | LinkageError e) {
+                LoggerFactory.getLogger(NavigationRenderer.class).debug("Could not register Navigation's pipeline with Iris", e);
+                return RenderLayers.debugQuads();
+            }
         }
+        var setup = RenderSetup.builder(pipeline);
+        if (translucent) setup.translucent();
+        return RenderLayer.of("navigation_" + name, setup.build());
     }
 
     static void close() {
@@ -141,10 +154,10 @@ final class NavigationRenderer {
         if (active) {
             double goalDistance = camera.squaredDistanceTo(destination.x() + .5, destination.y() + 1, destination.z() + .5);
             List<Action> actions = route.nextActions();
-            VertexConsumer surfaces = MESHES.getBuffer(ROUTE_SURFACES);
             Vec3d player = client.player == null ? camera : new Vec3d(client.player.getX(), client.player.getY(), client.player.getZ());
-            renderTubeRoute(surfaces, entry, camera, player, route.remainingPath(), seconds,
+            renderTubeRoute(MESHES.getBuffer(ROUTE_SURFACES), entry, camera, player, route.remainingPath(), seconds,
                     route.flightRoute());
+            VertexConsumer surfaces = MESHES.getBuffer(MARKER_SURFACES);
             if (goalDistance < 96 * 96) {
                 int alpha = (int) Math.round(255 * (.25 + .15 * Math.sin(seconds * 3)));
                 renderBoxFill(surfaces, entry, camera, destination.x(), destination.y(), destination.z(), 2, 0,
@@ -234,7 +247,15 @@ final class NavigationRenderer {
         double radius = flight ? FLIGHT_RADIUS : WALK_RADIUS;
         double lift = flight ? FLIGHT_LIFT : WALK_LIFT;
         double travelled = 0;
-        double nextArrow = projectOntoRoute(player, path) + positiveModulo(seconds, 1) * ARROW_SPEED;
+        double routeLength = 0;
+        for (int i = 1; i < path.size(); i++) routeLength += tubeDelta(path.get(i - 1), path.get(i)).length();
+        double playerDistance = projectOntoRoute(player, path);
+        double remaining = Math.max(0, routeLength - playerDistance);
+        double coneHalfLength = Math.min(.24, remaining * .27);
+        double coneRadius = Math.min(flight ? .12 : .15, remaining * .33);
+        double lastCone = routeLength - coneHalfLength;
+        double travel = Math.min(CONE_SPACING, remaining - 2 * coneHalfLength);
+        double nextCone = playerDistance + coneHalfLength + positiveModulo(seconds, 1) * travel;
         TubeFrame start = null;
         for (int i = 1; i < path.size(); i++) {
             Vec a = path.get(i - 1), b = path.get(i);
@@ -266,16 +287,16 @@ final class NavigationRenderer {
                             radius, travelled == 0 && visibleStart == 0,
                             i == path.size() - 1 && visibleEnd == length);
                     double firstVisible = travelled + visibleStart;
-                    if (nextArrow < firstVisible) {
-                        nextArrow += Math.ceil((firstVisible - nextArrow) / ARROW_SPEED) * ARROW_SPEED;
+                    if (nextCone < firstVisible) {
+                        nextCone += Math.ceil((firstVisible - nextCone) / CONE_SPACING) * CONE_SPACING;
                     }
-                    Vec3d facing = radial.lengthSquared() < MIN_RUN * MIN_RUN
-                            ? tubeFrame(forward, null).side() : radial.normalize();
-                    Vec3d side = forward.crossProduct(facing);
-                    while (nextArrow < travelled + visibleEnd) {
-                        Vec center = tubeOffset(liftedA, forward, nextArrow - travelled);
-                        drawTubeArrow(surfaces, entry, camera, tubeOffset(center, facing, radius + .012), forward, side);
-                        nextArrow += ARROW_SPEED;
+                    while (coneHalfLength >= MIN_RUN && nextCone < travelled + visibleEnd && nextCone <= lastCone) {
+                        double offset = nextCone - travelled;
+                        TubeFrame frame = start.interpolate(end, offset / length);
+                        Vec center = tubeOffset(tubeOffset(liftedA, forward, offset), frame.up().normalize(),
+                                -(radius + coneRadius + CONE_GAP));
+                        drawDirectionCone(surfaces, entry, camera, center, frame, coneHalfLength, coneRadius);
+                        nextCone += CONE_SPACING;
                     }
                 }
             }
@@ -314,20 +335,27 @@ final class NavigationRenderer {
                                    TubeFrame start, TubeFrame end, double radius, boolean closeStart, boolean closeEnd) {
         Vec firstA = tubeRingPoint(a, start, 0, radius), firstB = tubeRingPoint(b, end, 0, radius);
         Vec previousA = firstA, previousB = firstB;
-        double sideLight = (tubeLight(start.side()) + tubeLight(end.side())) / 2;
-        double upLight = (tubeLight(start.up()) + tubeLight(end.up())) / 2;
+        double startSideLight = tubeLight(start.side()), endSideLight = tubeLight(end.side());
+        double startUpLight = tubeLight(start.up()), endUpLight = tubeLight(end.up());
+        int previousStartColor = tubeFaceColor(.9 + .1 * startSideLight);
+        int previousEndColor = tubeFaceColor(.9 + .1 * endSideLight);
         for (int i = 0; i < TUBE_RING_U.length; i++) {
             int next = (i + 1) % TUBE_RING_U.length;
             Vec currentA = next == 0 ? firstA : tubeRingPoint(a, start, next, radius);
             Vec currentB = next == 0 ? firstB : tubeRingPoint(b, end, next, radius);
-            double light = ((TUBE_RING_U[i] + TUBE_RING_U[next]) * sideLight
-                    + (TUBE_RING_V[i] + TUBE_RING_V[next]) * upLight) / 2;
-            int color = tubeFaceColor(.9 + .1 * light);
-            quad(out, entry, camera, previousA, currentA, currentB, previousB, color);
+            double u = TUBE_RING_U[next], v = TUBE_RING_V[next];
+            int currentStartColor = tubeFaceColor(.9 + .1 * (u * startSideLight + v * startUpLight));
+            int currentEndColor = tubeFaceColor(.9 + .1 * (u * endSideLight + v * endUpLight));
+            vertex(out, entry, camera, previousA, previousStartColor);
+            vertex(out, entry, camera, currentA, currentStartColor);
+            vertex(out, entry, camera, currentB, currentEndColor);
+            vertex(out, entry, camera, previousB, previousEndColor);
             if (closeStart) quad(out, entry, camera, currentA, previousA, a, a, ROUTE_BLUE);
             if (closeEnd) quad(out, entry, camera, previousB, currentB, b, b, ROUTE_BLUE);
             previousA = currentA;
             previousB = currentB;
+            previousStartColor = currentStartColor;
+            previousEndColor = currentEndColor;
         }
     }
 
@@ -343,17 +371,38 @@ final class NavigationRenderer {
     }
 
     private static int tubeFaceColor(double light) {
-        return 0xff000000 | (int) ((ROUTE_BLUE >> 16 & 255) * light) << 16
-                | (int) ((ROUTE_BLUE >> 8 & 255) * light) << 8 | (int) ((ROUTE_BLUE & 255) * light);
+        return shade(ROUTE_BLUE, light);
     }
 
-    private static void drawTubeArrow(VertexConsumer out, MatrixStack.Entry entry, Vec3d camera, Vec center,
-                                    Vec3d forward, Vec3d side) {
-        Vec tip = tubeOffset(center, forward, .16);
-        Vec inside = tubeOffset(tip, forward, -.065);
-        Vec rear = tubeOffset(center, forward, -.14);
-        quad(out, entry, camera, tip, tubeOffset(rear, side, .1), tubeOffset(rear, side, .058), inside, ARROW_BLUE);
-        quad(out, entry, camera, tip, inside, tubeOffset(rear, side, -.058), tubeOffset(rear, side, -.1), ARROW_BLUE);
+    private static int shade(int color, double light) {
+        return 0xff000000 | (int) ((color >> 16 & 255) * light) << 16
+                | (int) ((color >> 8 & 255) * light) << 8 | (int) ((color & 255) * light);
+    }
+
+    private static void drawDirectionCone(VertexConsumer out, MatrixStack.Entry entry, Vec3d camera, Vec center,
+                                          TubeFrame frame, double halfLength, double radius) {
+        Vec3d axis = frame.side().crossProduct(frame.up()).normalize();
+        Vec3d side = frame.side().normalize();
+        TubeFrame ring = new TubeFrame(side, axis.crossProduct(side));
+        Vec base = tubeOffset(center, axis, -halfLength);
+        Vec tip = tubeOffset(center, axis, halfLength);
+        Vec first = tubeRingPoint(base, ring, 0, radius);
+        Vec previous = first;
+        double sideLight = tubeLight(ring.side()), upLight = tubeLight(ring.up());
+        int previousColor = shade(ARROW_BLUE, .94 + .2 * sideLight);
+        int tipColor = shade(ARROW_BLUE, 1.08);
+        for (int i = 2; i <= TUBE_SIDES; i += 2) {
+            int next = i % TUBE_SIDES;
+            Vec point = next == 0 ? first : tubeRingPoint(base, ring, next, radius);
+            int color = shade(ARROW_BLUE, .94 + .2 * (TUBE_RING_U[next] * sideLight + TUBE_RING_V[next] * upLight));
+            vertex(out, entry, camera, previous, previousColor);
+            vertex(out, entry, camera, point, color);
+            vertex(out, entry, camera, tip, tipColor);
+            vertex(out, entry, camera, tip, tipColor);
+            quad(out, entry, camera, point, previous, base, base, ARROW_BLUE);
+            previous = point;
+            previousColor = color;
+        }
     }
 
     private static Vec tubeOffset(Vec point, Vec3d offset, double amount) {
@@ -399,10 +448,15 @@ final class NavigationRenderer {
 
     private static void quad(VertexConsumer out, MatrixStack.Entry entry, Vec3d camera,
                              Vec a, Vec b, Vec c, Vec d, int color) {
-        for (Vec point : new Vec[]{a, b, c, d}) {
-            out.vertex(entry, (float) (point.x() - camera.x), (float) (point.y() - camera.y),
-                    (float) (point.z() - camera.z)).color(color);
-        }
+        vertex(out, entry, camera, a, color);
+        vertex(out, entry, camera, b, color);
+        vertex(out, entry, camera, c, color);
+        vertex(out, entry, camera, d, color);
+    }
+
+    private static void vertex(VertexConsumer out, MatrixStack.Entry entry, Vec3d camera, Vec point, int color) {
+        out.vertex(entry, (float) (point.x() - camera.x), (float) (point.y() - camera.y),
+                (float) (point.z() - camera.z)).color(color);
     }
 
     private static int actionBoxColor(Action action) {
