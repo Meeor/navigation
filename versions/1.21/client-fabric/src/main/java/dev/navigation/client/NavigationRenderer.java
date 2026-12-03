@@ -46,7 +46,6 @@ import java.util.OptionalDouble;
 
 final class NavigationRenderer {
     private static final int ROUTE_BLUE = 0xff2997ef;
-    private static final int ROUTE_EDGE = 0xff184279;
     private static final int ARROW_BLUE = 0xff145fac;
     private static final int GOAL_GREEN = 0xff65ef96;
     private static final int BREAK_RED = 0xfff65a57;
@@ -65,14 +64,13 @@ final class NavigationRenderer {
     private static final Identifier DAMAGE_ICON = Identifier.tryParse("minecraft:textures/mob_effect/instant_damage.png");
     private static final Identifier OAK_DOOR_ICON = Identifier.tryParse("minecraft:textures/item/oak_door.png");
     private static final Identifier OAK_TRAPDOOR_ICON = Identifier.tryParse("minecraft:textures/block/oak_trapdoor.png");
-    private static final double ROUTE_HALF_WIDTH = .25;
-    private static final double ROUTE_BORDER = .036;
-    private static final double ROUTE_LIFT = .063;
+    private static final double WALK_RADIUS = .25;
+    private static final double WALK_LIFT = WALK_RADIUS + .063;
     private static final double FLIGHT_RADIUS = .16;
     private static final double FLIGHT_LIFT = .22;
-    private static final double FLIGHT_DIAGONAL = Math.sqrt(.5);
-    private static final double[] FLIGHT_RING_U = {1, FLIGHT_DIAGONAL, 0, -FLIGHT_DIAGONAL, -1, -FLIGHT_DIAGONAL, 0, FLIGHT_DIAGONAL};
-    private static final double[] FLIGHT_RING_V = {0, FLIGHT_DIAGONAL, 1, FLIGHT_DIAGONAL, 0, -FLIGHT_DIAGONAL, -1, -FLIGHT_DIAGONAL};
+    private static final double TUBE_DIAGONAL = Math.sqrt(.5);
+    private static final double[] TUBE_RING_U = {1, TUBE_DIAGONAL, 0, -TUBE_DIAGONAL, -1, -TUBE_DIAGONAL, 0, TUBE_DIAGONAL};
+    private static final double[] TUBE_RING_V = {0, TUBE_DIAGONAL, 1, TUBE_DIAGONAL, 0, -TUBE_DIAGONAL, -1, -TUBE_DIAGONAL};
     private static final double MAX_STEP_DRAW_RUN = .28;
     private static final double MIN_RUN = 1e-4;
     private static final double ARROW_SPEED = 5.0;
@@ -121,11 +119,7 @@ final class NavigationRenderer {
             List<Action> actions = route.nextActions();
             VertexConsumer surfaces = MESHES.getBuffer(RenderLayer.getDebugQuads());
             Vec3d player = client.player == null ? camera : new Vec3d(client.player.getX(), client.player.getY(), client.player.getZ());
-            if (route.flightRoute()) {
-                renderFlightRoute(surfaces, entry, camera, player, route.remainingPath(), seconds);
-            } else {
-                renderRoute(surfaces, entry, camera, player, bevelSteps(route.remainingPath()), seconds);
-            }
+            renderTubeRoute(surfaces, entry, camera, player, route.remainingPath(), seconds, route.flightRoute());
             if (goalDistance < 96 * 96) {
                 int alpha = (int) Math.round(255 * (.25 + .15 * Math.sin(seconds * 3)));
                 renderBoxFill(surfaces, entry, camera, destination.x(), destination.y(), destination.z(), 2, 0,
@@ -211,57 +205,30 @@ final class NavigationRenderer {
         renderGoalName(context, client.textRenderer, destination.name(), meters, new Vec3d(screen), notices);
     }
 
-    private static void renderRoute(VertexConsumer surfaces, MatrixStack.Entry entry, Vec3d camera,
-                                    Vec3d player, List<Vec> path, double seconds) {
+    private static void renderTubeRoute(VertexConsumer surfaces, MatrixStack.Entry entry, Vec3d camera,
+                                        Vec3d player, List<Vec> rawPath, double seconds, boolean flight) {
+        List<Vec> path = flight ? rawPath : bevelSteps(rawPath);
         if (path.size() < 2) return;
-        List<Vec> joins = routeJoins(path);
-        double inside = ROUTE_HALF_WIDTH - ROUTE_BORDER;
+        double radius = flight ? FLIGHT_RADIUS : WALK_RADIUS;
+        double lift = flight ? FLIGHT_LIFT : WALK_LIFT;
         double travelled = 0;
         double nextArrow = projectOntoRoute(player, path) + positiveModulo(seconds, 1) * ARROW_SPEED;
+        TubeFrame start = null;
         for (int i = 1; i < path.size(); i++) {
             Vec a = path.get(i - 1), b = path.get(i);
-            double dx = b.x() - a.x(), dy = b.y() - a.y(), dz = b.z() - a.z();
-            double run = Math.hypot(dx, dz);
-            double length = Math.hypot(run, dy);
-            if (length < 1e-4) continue;
-            if (run >= MIN_RUN && (camera.squaredDistanceTo(a.x(), a.y(), a.z()) <= 64 * 64
-                    || camera.squaredDistanceTo(b.x(), b.y(), b.z()) <= 64 * 64)) {
-                Vec leftA = joins.get(i - 1);
-                Vec leftB = joins.get(i);
-                strip(surfaces, entry, camera, a, b, leftA, leftB, inside, ROUTE_HALF_WIDTH, ROUTE_LIFT, ROUTE_EDGE);
-                strip(surfaces, entry, camera, a, b, leftA, leftB, -inside, inside, ROUTE_LIFT, ROUTE_BLUE);
-                strip(surfaces, entry, camera, a, b, leftA, leftB, -ROUTE_HALF_WIDTH, -inside, ROUTE_LIFT, ROUTE_EDGE);
-                if (run > .04 && nextArrow >= travelled && nextArrow < travelled + length) {
-                    double t = (nextArrow - travelled) / length;
-                    arrow(surfaces, entry, camera, interpolate(a, b, t), dx / run, dy / run, dz / run);
-                }
-            }
-            travelled += length;
-            while (nextArrow < travelled) nextArrow += ARROW_SPEED;
-        }
-    }
-
-    private static void renderFlightRoute(VertexConsumer surfaces, MatrixStack.Entry entry, Vec3d camera,
-                                          Vec3d player, List<Vec> path, double seconds) {
-        if (path.size() < 2) return;
-        double travelled = 0;
-        double nextArrow = projectOntoRoute(player, path) + positiveModulo(seconds, 1) * ARROW_SPEED;
-        FlightFrame start = null;
-        for (int i = 1; i < path.size(); i++) {
-            Vec a = path.get(i - 1), b = path.get(i);
-            Vec3d delta = flightDelta(a, b);
+            Vec3d delta = tubeDelta(a, b);
             double length = delta.length();
             if (length < MIN_RUN) continue;
             Vec3d forward = delta.multiply(1 / length);
-            if (start == null) start = flightFrame(forward, null);
+            if (start == null) start = tubeFrame(forward, null);
             Vec3d tangent = forward;
             if (i + 1 < path.size()) {
-                Vec3d next = flightDelta(b, path.get(i + 1));
+                Vec3d next = tubeDelta(b, path.get(i + 1));
                 Vec3d joint = forward.add(next.normalize());
                 if (joint.lengthSquared() >= MIN_RUN * MIN_RUN) tangent = joint.normalize();
             }
-            FlightFrame end = flightFrame(tangent, start);
-            Vec liftedA = new Vec(a.x(), a.y() + FLIGHT_LIFT, a.z());
+            TubeFrame end = tubeFrame(tangent, start);
+            Vec liftedA = new Vec(a.x(), a.y() + lift, a.z());
             Vec3d toCamera = new Vec3d(camera.x - liftedA.x(), camera.y - liftedA.y(), camera.z - liftedA.z());
             double projection = toCamera.dotProduct(forward);
             Vec3d radial = toCamera.subtract(forward.multiply(projection));
@@ -271,20 +238,20 @@ final class NavigationRenderer {
                 double visibleStart = Math.max(0, projection - extent);
                 double visibleEnd = Math.min(length, projection + extent);
                 if (visibleEnd - visibleStart >= MIN_RUN) {
-                    flightTube(surfaces, entry, camera, flightOffset(liftedA, forward, visibleStart),
-                            flightOffset(liftedA, forward, visibleEnd),
-                            start.interpolate(end, visibleStart / length), start.interpolate(end, visibleEnd / length),
+                    drawTubeSegment(surfaces, entry, camera, tubeOffset(liftedA, forward, visibleStart),
+                            tubeOffset(liftedA, forward, visibleEnd),
+                            start.interpolate(end, visibleStart / length), start.interpolate(end, visibleEnd / length), radius,
                             travelled == 0 && visibleStart == 0, i == path.size() - 1 && visibleEnd == length);
                     double firstVisible = travelled + visibleStart;
                     if (nextArrow < firstVisible) {
                         nextArrow += Math.ceil((firstVisible - nextArrow) / ARROW_SPEED) * ARROW_SPEED;
                     }
                     Vec3d facing = radial.lengthSquared() < MIN_RUN * MIN_RUN
-                            ? flightFrame(forward, null).side() : radial.normalize();
+                            ? tubeFrame(forward, null).side() : radial.normalize();
                     Vec3d side = forward.crossProduct(facing);
                     while (nextArrow < travelled + visibleEnd) {
-                        Vec center = flightOffset(liftedA, forward, nextArrow - travelled);
-                        flightArrow(surfaces, entry, camera, flightOffset(center, facing, FLIGHT_RADIUS + .012), forward, side);
+                        Vec center = tubeOffset(liftedA, forward, nextArrow - travelled);
+                        tubeArrow(surfaces, entry, camera, tubeOffset(center, facing, radius + .012), forward, side);
                         nextArrow += ARROW_SPEED;
                     }
                 }
@@ -295,19 +262,19 @@ final class NavigationRenderer {
         }
     }
 
-    private record FlightFrame(Vec3d side, Vec3d up) {
-        FlightFrame interpolate(FlightFrame other, double t) {
+    private record TubeFrame(Vec3d side, Vec3d up) {
+        TubeFrame interpolate(TubeFrame other, double t) {
             if (t == 0) return this;
             if (t == 1) return other;
-            return new FlightFrame(side.lerp(other.side, t), up.lerp(other.up, t));
+            return new TubeFrame(side.lerp(other.side, t), up.lerp(other.up, t));
         }
     }
 
-    private static Vec3d flightDelta(Vec from, Vec to) {
+    private static Vec3d tubeDelta(Vec from, Vec to) {
         return new Vec3d(to.x() - from.x(), to.y() - from.y(), to.z() - from.z());
     }
 
-    private static FlightFrame flightFrame(Vec3d forward, FlightFrame previous) {
+    private static TubeFrame tubeFrame(Vec3d forward, TubeFrame previous) {
         Vec3d axis = previous == null
                 ? (Math.abs(forward.y) < .99 ? new Vec3d(-forward.z, 0, forward.x) : new Vec3d(1, 0, 0))
                 : previous.side();
@@ -317,22 +284,22 @@ final class NavigationRenderer {
             side = up.subtract(forward.multiply(up.dotProduct(forward)));
         }
         side = side.normalize();
-        return new FlightFrame(side, forward.crossProduct(side));
+        return new TubeFrame(side, forward.crossProduct(side));
     }
 
-    private static void flightTube(VertexConsumer out, MatrixStack.Entry entry, Vec3d camera, Vec a, Vec b,
-                                   FlightFrame start, FlightFrame end, boolean closeStart, boolean closeEnd) {
-        Vec firstA = flightRingPoint(a, start, 0), firstB = flightRingPoint(b, end, 0);
+    private static void drawTubeSegment(VertexConsumer out, MatrixStack.Entry entry, Vec3d camera, Vec a, Vec b,
+                                   TubeFrame start, TubeFrame end, double radius, boolean closeStart, boolean closeEnd) {
+        Vec firstA = tubeRingPoint(a, start, 0, radius), firstB = tubeRingPoint(b, end, 0, radius);
         Vec previousA = firstA, previousB = firstB;
-        double sideLight = (flightLight(start.side()) + flightLight(end.side())) / 2;
-        double upLight = (flightLight(start.up()) + flightLight(end.up())) / 2;
-        for (int i = 0; i < FLIGHT_RING_U.length; i++) {
-            int next = (i + 1) % FLIGHT_RING_U.length;
-            Vec currentA = next == 0 ? firstA : flightRingPoint(a, start, next);
-            Vec currentB = next == 0 ? firstB : flightRingPoint(b, end, next);
-            double light = ((FLIGHT_RING_U[i] + FLIGHT_RING_U[next]) * sideLight
-                    + (FLIGHT_RING_V[i] + FLIGHT_RING_V[next]) * upLight) / 2;
-            int color = flightFaceColor(.9 + .1 * light);
+        double sideLight = (tubeLight(start.side()) + tubeLight(end.side())) / 2;
+        double upLight = (tubeLight(start.up()) + tubeLight(end.up())) / 2;
+        for (int i = 0; i < TUBE_RING_U.length; i++) {
+            int next = (i + 1) % TUBE_RING_U.length;
+            Vec currentA = next == 0 ? firstA : tubeRingPoint(a, start, next, radius);
+            Vec currentB = next == 0 ? firstB : tubeRingPoint(b, end, next, radius);
+            double light = ((TUBE_RING_U[i] + TUBE_RING_U[next]) * sideLight
+                    + (TUBE_RING_V[i] + TUBE_RING_V[next]) * upLight) / 2;
+            int color = tubeFaceColor(.9 + .1 * light);
             quad(out, entry, camera, previousA, currentA, currentB, previousB, color);
             if (closeStart) quad(out, entry, camera, currentA, previousA, a, a, ROUTE_BLUE);
             if (closeEnd) quad(out, entry, camera, previousB, currentB, b, b, ROUTE_BLUE);
@@ -341,32 +308,32 @@ final class NavigationRenderer {
         }
     }
 
-    private static Vec flightRingPoint(Vec center, FlightFrame frame, int index) {
-        double u = FLIGHT_RADIUS * FLIGHT_RING_U[index], v = FLIGHT_RADIUS * FLIGHT_RING_V[index];
+    private static Vec tubeRingPoint(Vec center, TubeFrame frame, int index, double radius) {
+        double u = radius * TUBE_RING_U[index], v = radius * TUBE_RING_V[index];
         Vec3d side = frame.side(), up = frame.up();
         return new Vec(center.x() + side.x * u + up.x * v, center.y() + side.y * u + up.y * v,
                 center.z() + side.z * u + up.z * v);
     }
 
-    private static double flightLight(Vec3d normal) {
+    private static double tubeLight(Vec3d normal) {
         return normal.x * .32 + normal.y * .82 - normal.z * .47;
     }
 
-    private static int flightFaceColor(double light) {
+    private static int tubeFaceColor(double light) {
         return 0xff000000 | (int) ((ROUTE_BLUE >> 16 & 255) * light) << 16
                 | (int) ((ROUTE_BLUE >> 8 & 255) * light) << 8 | (int) ((ROUTE_BLUE & 255) * light);
     }
 
-    private static void flightArrow(VertexConsumer out, MatrixStack.Entry entry, Vec3d camera, Vec center,
+    private static void tubeArrow(VertexConsumer out, MatrixStack.Entry entry, Vec3d camera, Vec center,
                                     Vec3d forward, Vec3d side) {
-        Vec tip = flightOffset(center, forward, .16);
-        Vec inside = flightOffset(tip, forward, -.065);
-        Vec rear = flightOffset(center, forward, -.14);
-        quad(out, entry, camera, tip, flightOffset(rear, side, .1), flightOffset(rear, side, .058), inside, ARROW_BLUE);
-        quad(out, entry, camera, tip, inside, flightOffset(rear, side, -.058), flightOffset(rear, side, -.1), ARROW_BLUE);
+        Vec tip = tubeOffset(center, forward, .16);
+        Vec inside = tubeOffset(tip, forward, -.065);
+        Vec rear = tubeOffset(center, forward, -.14);
+        quad(out, entry, camera, tip, tubeOffset(rear, side, .1), tubeOffset(rear, side, .058), inside, ARROW_BLUE);
+        quad(out, entry, camera, tip, inside, tubeOffset(rear, side, -.058), tubeOffset(rear, side, -.1), ARROW_BLUE);
     }
 
-    private static Vec flightOffset(Vec point, Vec3d offset, double amount) {
+    private static Vec tubeOffset(Vec point, Vec3d offset, double amount) {
         return new Vec(point.x() + offset.x * amount, point.y() + offset.y * amount, point.z() + offset.z * amount);
     }
 
@@ -388,77 +355,6 @@ final class NavigationRenderer {
             walked += length;
         }
         return projected;
-    }
-
-    private static List<Vec> routeJoins(List<Vec> path) {
-        List<Vec> joins = new ArrayList<>(path.size());
-        for (int i = 0; i < path.size(); i++) joins.add(routeJoin(path, i));
-        for (int i = 1; i < path.size(); i++) {
-            Vec leftA = joins.get(i - 1), leftB = joins.get(i);
-            double spread = Math.abs(leftA.x() * leftB.z() - leftA.z() * leftB.x()) * ROUTE_HALF_WIDTH;
-            if (spread < 1e-10) continue;
-            Vec a = path.get(i - 1), b = path.get(i);
-            double x = b.x() - a.x(), z = b.z() - a.z();
-            if (Math.hypot(x, z) < MIN_RUN) continue;
-            // Each pair of ribbon edges must stay beyond the other end's cross-section.
-            double limitA = .95 * Math.abs(x * leftB.z() - z * leftB.x()) / spread;
-            double limitB = .95 * Math.abs(x * leftA.z() - z * leftA.x()) / spread;
-            if (limitA < 1) joins.set(i - 1, new Vec(leftA.x() * limitA, 0, leftA.z() * limitA));
-            if (limitB < 1) joins.set(i, new Vec(leftB.x() * limitB, 0, leftB.z() * limitB));
-        }
-        return joins;
-    }
-
-    private static Vec routeJoin(List<Vec> path, int i) {
-        Vec point = path.get(i);
-        Vec previous = i == 0 ? point : path.get(i - 1);
-        Vec next = i == path.size() - 1 ? point : path.get(i + 1);
-        Vec incoming = sideways(previous, point);
-        Vec outgoing = sideways(point, next);
-        if (incoming == null) return outgoing == null ? new Vec(1, 0, 0) : outgoing;
-        if (outgoing == null) return incoming;
-        double x = incoming.x() + outgoing.x(), z = incoming.z() + outgoing.z();
-        double length = Math.hypot(x, z);
-        if (length < .05) return new Vec(0, 0, 0);
-        x /= length;
-        z /= length;
-        double scale = 1 / Math.max(.70, x * outgoing.x() + z * outgoing.z());
-        double extension = Math.abs(x * outgoing.z() - z * outgoing.x()) * ROUTE_HALF_WIDTH;
-        if (extension > MIN_RUN) {
-            // Keep both sides of the join within the neighboring segments' cross-sections.
-            double shorter = Math.min(horizontalDistance(previous, point), horizontalDistance(point, next));
-            scale = Math.min(scale, shorter * .45 / extension);
-        }
-        return new Vec(x * scale, 0, z * scale);
-    }
-
-    private static Vec sideways(Vec a, Vec b) {
-        double dx = b.x() - a.x(), dz = b.z() - a.z();
-        double length = Math.hypot(dx, dz);
-        return length < MIN_RUN ? null : new Vec(-dz / length, 0, dx / length);
-    }
-
-    private static void strip(VertexConsumer out, MatrixStack.Entry entry, Vec3d camera, Vec a, Vec b,
-                              Vec leftA, Vec leftB, double right, double left, double lift, int color) {
-        quad(out, entry, camera, shift(a, leftA, left, lift), shift(a, leftA, right, lift),
-                shift(b, leftB, right, lift), shift(b, leftB, left, lift), color);
-    }
-
-    private static Vec shift(Vec point, Vec offset, double amount, double lift) {
-        return new Vec(point.x() + offset.x() * amount, point.y() + lift, point.z() + offset.z() * amount);
-    }
-
-    private static void arrow(VertexConsumer out, MatrixStack.Entry entry, Vec3d camera, Vec center,
-                              double x, double slope, double z) {
-        Vec side = new Vec(-z, 0, x);
-        double scale = Math.abs(slope) > 2 ? 2 / Math.abs(slope) : 1;
-        double front = .11 * scale, rear = .13 * scale;
-        Vec tip = new Vec(center.x() + x * front, center.y() + slope * front, center.z() + z * front);
-        Vec back = new Vec(center.x() - x * rear, center.y() - slope * rear, center.z() - z * rear);
-        Vec a = shift(back, side, .132, 0);
-        Vec b = shift(back, side, -.132, 0);
-        strip(out, entry, camera, a, tip, side, side, -.033, .033, ROUTE_LIFT + .026, ARROW_BLUE);
-        strip(out, entry, camera, b, tip, side, side, -.033, .033, ROUTE_LIFT + .027, ARROW_BLUE);
     }
 
     private static void renderBoxFill(VertexConsumer out, MatrixStack.Entry entry, Vec3d camera,
