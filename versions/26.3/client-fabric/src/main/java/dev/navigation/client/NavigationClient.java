@@ -7,6 +7,7 @@ import dev.navigation.common.Wire;
 import dev.navigation.fabric.NavigationPayload;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
@@ -73,7 +74,12 @@ public final class NavigationClient implements ClientModInitializer {
             nextHello = tick;
         }));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> reset(client)));
-        open = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.navigation.open", InputConstants.KEY_N, KeyMapping.Category.MISC));
+        open = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.navigation.open", InputConstants.KEY_GRAVE, KeyMapping.Category.MISC));
+        ClientLifecycleEvents.CLIENT_STARTED.register(client -> MapKeyMigration.migrate(open.saveString(), () -> {
+            open.setKey(open.getDefaultKey());
+            KeyMapping.resetMapping();
+            client.options.save();
+        }));
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
         ClientChunkEvents.CHUNK_LOAD.register((world, chunk) -> route.chunkLoaded(world, chunk.getPos().x(), chunk.getPos().z()));
         ClientChunkEvents.CHUNK_UNLOAD.register((world, chunk) -> route.chunkChanged(world, chunk.getPos().x(), chunk.getPos().z()));

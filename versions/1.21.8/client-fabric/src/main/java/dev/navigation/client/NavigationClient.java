@@ -75,7 +75,13 @@ public final class NavigationClient implements ClientModInitializer {
         }));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> reset(client)));
         open = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.navigation.open", InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_N, "key.categories.misc"));
+                GLFW.GLFW_KEY_GRAVE_ACCENT, "key.categories.misc"));
+        ClientLifecycleEvents.CLIENT_STARTED.register(client ->
+                MapKeyMigration.migrate(open.getBoundKeyTranslationKey(), () -> {
+                    open.setBoundKey(open.getDefaultKey());
+                    KeyBinding.updateKeysByCode();
+                    client.options.write();
+                }));
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
         ClientChunkEvents.CHUNK_LOAD.register((world, chunk) -> route.chunkLoaded(world, chunk.getPos().x, chunk.getPos().z));
         ClientChunkEvents.CHUNK_UNLOAD.register((world, chunk) -> route.chunkChanged(world, chunk.getPos().x, chunk.getPos().z));
