@@ -52,7 +52,7 @@ subprojects {
         maven { url = 'https://repo.papermc.io/repository/maven-public/' }
     }
 
-    def runtimeJava = fabricProjects.contains(name) ? target.javaVersion : 17
+    def runtimeJava = fabricProjects.contains(name) || name == 'journeymap-addon' ? target.javaVersion : 17
     java {
         toolchain.languageVersion = JavaLanguageVersion.of(runtimeJava)
     }
@@ -189,6 +189,37 @@ project(':server-paper') {
     dependencies {
         navigationLibraries project(':server-common')
         compileOnly 'io.papermc.paper:paper-api:1.20.1-R0.1-SNAPSHOT'
+    }
+}
+
+def journeyMapAddon = findProject(':journeymap-addon')
+if (journeyMapAddon != null) {
+    configure(journeyMapAddon) {
+        apply plugin: 'net.fabricmc.fabric-loom-remap'
+        repositories {
+            maven {
+                url = 'https://maven.blamejared.com/'
+                content { includeGroup 'info.journeymap' }
+            }
+        }
+        dependencies {
+            minecraft "com.mojang:minecraft:${minecraftTarget}"
+            mappings "net.fabricmc:yarn:${target.yarn}:v2"
+            modImplementation "net.fabricmc:fabric-loader:${target.loader}"
+            modImplementation "net.fabricmc.fabric-api:fabric-api:${target.fabricApi}"
+            modCompileOnly 'info.journeymap:journeymap-api-fabric:2.0.0-1.21.11'
+            compileOnly project(path: ':client-fabric', configuration: 'namedElements')
+            compileOnly project(':common')
+            compileOnly project(':pathfinding')
+        }
+        tasks.named('remapJar') { archiveBaseName = 'Navigation-JourneyMap-Addon' }
+    }
+
+    tasks.register('assembleJourneyMapAddon', Copy) {
+        group = 'distribution'
+        description = 'Packages the JourneyMap minimap add-on for Minecraft 1.21.11.'
+        from journeyMapAddon.tasks.named('remapJar')
+        into layout.buildDirectory.dir('dist/addons')
     }
 }
 

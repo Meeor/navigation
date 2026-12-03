@@ -42,6 +42,12 @@ Minecraft용 길안내 모드입니다. 지도에서 목적지를 고르면 경�
 
 통합본은 23개 버전의 Loader 선택을 확인했습니다. 1.20.1, 1.21.11, 26.1, 26.3의 Fabric 전용 서버에서는 통합 서버 JAR로 기동해 `/nav reload`를 실행했습니다.
 
+### 저니맵 미니맵 애드온
+
+Minecraft 1.21.11에서 Fabric API, Navigation 클라이언트, JourneyMap 6.0.0과 함께 `Navigation-JourneyMap-Addon-0.1.0.jar`를 클라이언트 `mods/`에 넣습니다. Navigation에서 안내를 시작하면 남은 경로가 JourneyMap 미니맵에 파란 선으로 표시됩니다. 진행과 경로 재계산에 맞춰 선이 갱신되고, 안내를 끝내거나 월드를 나가면 표시가 사라집니다.
+
+`.\gradlew.bat assembleJourneyMapAddon`으로 빌드하면 `build/dist/addons/`에 애드온 JAR이 생성됩니다.
+
 ### Paper 기동 검증
 
 | Minecraft | 기동 및 목적지 데이터 확인 |

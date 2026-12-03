@@ -8,3 +8,7 @@ pluginManagement {
 
 rootProject.name = 'navigation'
 include 'common', 'pathfinding', 'server-common', 'client-fabric', 'server-fabric', 'server-paper'
+
+if (providers.gradleProperty('minecraftVersion').getOrElse('1.21.11') == '1.21.11') {
+    include 'journeymap-addon'
+}

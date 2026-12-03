@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "navigation-journeymap",
+  "version": "0.1.0",
+  "name": "Navigation JourneyMap Add-on",
+  "description": "Shows the active Navigation route on the JourneyMap minimap.",
+  "environment": "client",
+  "entrypoints": {
+    "journeymap": ["dev.navigation.journeymap.NavigationJourneyMapPlugin"]
+  },
+  "depends": {
+    "fabricloader": ">=0.19.4",
+    "fabric-api": "*",
+    "minecraft": "1.21.11",
+    "java": ">=21",
+    "navigation-client": "=0.1.0",
+    "journeymap": "*",
+    "journeymap-api-fabric": "2.0.0-1.21.11"
+  }
+}
